@@ -1,1 +1,677 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Tilt Theremin</title>
+<style>
+:root {
+  --bg: #0f172a;
+  --panel: #1e293b;
+  --surface: #334155;
+  --border: #475569;
+  --text: #f8fafc;
+  --muted: #94a3b8;
+}
+* { box-sizing: border-box; }
+html, body {
+  height: 100dvh;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.app {
+  height: 100dvh;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ヘッダー＆開始ボタン */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+h1 {
+  margin: 0;
+  font-size: 1.05rem;
+  letter-spacing: 0.02em;
+}
+#startBtn {
+  padding: 8px 14px;
+  font-size: 0.85rem;
+  font-weight: bold;
+  border-radius: 10px;
+  border: none;
+  background: #3b82f6;
+  color: #fff;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#startBtn:disabled {
+  background: #10b981;
+  color: #064e3b;
+  cursor: default;
+}
+
+/* ステータス＆メーター */
+.status-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.status-text {
+  font-size: 0.78rem;
+  font-weight: bold;
+  color: #e2e8f0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.meters-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.meter-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.meter-head {
+  display: flex;
+  justify-content: space-between;
+}
+.meter-bar {
+  height: 6px;
+  background: #0f172a;
+  border-radius: 999px;
+  overflow: hidden;
+}
+.meter-fill {
+  height: 100%;
+  width: 0%;
+  background: #22c55e;
+  transition: width 0.05s linear;
+}
+.meter-fill.vol { background: #38bdf8; }
+
+/* 音域・音色ボタン（横一列フィット） */
+.seg-row {
+  display: flex;
+  width: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--panel);
+}
+.seg-btn {
+  flex: 1;
+  padding: 8px 2px;
+  font-size: 0.76rem;
+  font-weight: bold;
+  border: none;
+  background: transparent;
+  color: #cbd5e1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.seg-btn + .seg-btn { border-left: 1px solid var(--border); }
+.range-btn.active { background: #8b5cf6; color: #fff; }
+.timbre-btn.active { background: #0ea5e9; color: #fff; }
+
+/* メイン2カラム（左：傾きパッド＆発音 / 右：フォルマント） */
+.workspace {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 8px;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* 左カラム：傾きパッド */
+.pad-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+.tilt-pad {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  max-height: 220px;
+  background: #09090b;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.tilt-pad::before, .tilt-pad::after {
+  content: "";
+  position: absolute;
+  background: #1e293b;
+}
+.tilt-pad::before { left: 50%; top: 0; width: 1px; height: 100%; }
+.tilt-pad::after { top: 50%; left: 0; height: 1px; width: 100%; }
+
+.axis-label {
+  position: absolute;
+  font-size: 0.65rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+.axis-top { top: 4px; left: 50%; transform: translateX(-50%); }
+.axis-bottom { bottom: 4px; left: 50%; transform: translateX(-50%); }
+.axis-left { left: 6px; top: 50%; transform: translateY(-50%); }
+.axis-right { right: 6px; top: 50%; transform: translateY(-50%); }
+
+.tilt-dot {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #ef4444;
+  border: 2.5px solid #fff;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.8);
+  transform: translate(-50%, -50%);
+  left: 50%;
+  top: 50%;
+}
+.tilt-dot.active {
+  background: #22c55e;
+  box-shadow: 0 0 14px rgba(34, 197, 94, 0.9);
+}
+
+.play-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.play-btn {
+  padding: 12px 4px;
+  font-size: 0.78rem;
+  font-weight: bold;
+  border-radius: 10px;
+  border: none;
+  color: #fff;
+  background: var(--surface);
+  cursor: pointer;
+  touch-action: none;
+}
+.play-btn:disabled { opacity: 0.4; cursor: default; }
+#holdBtn.active { background: #22c55e; color: #052e16; }
+#lockBtn.active { background: #f59e0b; color: #451a03; }
+
+/* 右カラム：フォルマント */
+.formant-title {
+  font-size: 0.78rem;
+  font-weight: bold;
+  text-align: center;
+  margin-bottom: 6px;
+  color: #e2e8f0;
+}
+.bars-container {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 6px 4px 4px;
+  background: #0f172a;
+  border-radius: 8px;
+}
+.bar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  min-height: 0;
+}
+.bar-pct {
+  font-size: 0.72rem;
+  font-weight: bold;
+  margin-bottom: 4px;
+}
+.bar-track {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  max-width: 34px;
+  background: var(--surface);
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.bar-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 8px 8px 0 0;
+  pointer-events: none;
+}
+.bar-label {
+  margin-top: 4px;
+  font-size: 0.72rem;
+  font-weight: bold;
+}
+.bar-sub {
+  font-size: 0.62rem;
+  color: var(--muted);
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- ヘッダー -->
+  <div class="header">
+    <h1>Tilt Theremin</h1>
+    <button id="startBtn">センサー＆音声を開始</button>
+  </div>
+
+  <!-- ステータス＆メーター -->
+  <div class="status-card">
+    <div class="status-text" id="status">待機中（X軸＝音程 / Y軸＝音量）</div>
+    <div class="meters-row">
+      <div class="meter-item">
+        <div class="meter-head"><span>音程(X)</span><span id="pitchVal">440 Hz</span></div>
+        <div class="meter-bar"><div class="meter-fill" id="pitchMeter"></div></div>
+      </div>
+      <div class="meter-item">
+        <div class="meter-head"><span>音量(Y)</span><span id="volVal">0%</span></div>
+        <div class="meter-bar"><div class="meter-fill vol" id="volMeter"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 音域切り替え -->
+  <div class="seg-row" role="group" aria-label="音域">
+    <button class="seg-btn range-btn" data-range="low">低 55-220Hz</button>
+    <button class="seg-btn range-btn active" data-range="mid">中 220-880Hz</button>
+    <button class="seg-btn range-btn" data-range="high">高 880-3520Hz</button>
+  </div>
+
+  <!-- 音色切り替え -->
+  <div class="seg-row" role="group" aria-label="音色">
+    <button class="seg-btn timbre-btn active" data-timbre="sawtooth">ノコギリ</button>
+    <button class="seg-btn timbre-btn" data-timbre="sine">サイン</button>
+    <button class="seg-btn timbre-btn" data-timbre="square">矩形</button>
+    <button class="seg-btn timbre-btn" data-timbre="white">白ノイズ</button>
+    <button class="seg-btn timbre-btn" data-timbre="pink">桃ノイズ</button>
+  </div>
+
+  <!-- メイン2カラム -->
+  <div class="workspace">
+    <!-- 左：パッド＆発音ボタン -->
+    <div class="panel">
+      <div class="pad-wrap">
+        <div class="tilt-pad" id="tiltPad">
+          <span class="axis-label axis-top">音量 大</span>
+          <span class="axis-label axis-bottom">音量 小</span>
+          <span class="axis-label axis-left">低音</span>
+          <span class="axis-label axis-right">高音</span>
+          <div class="tilt-dot" id="tiltDot"></div>
+        </div>
+      </div>
+      <div class="play-actions">
+        <button class="play-btn" id="holdBtn" disabled>押して発音</button>
+        <button class="play-btn" id="lockBtn" disabled>常時: OFF</button>
+      </div>
+    </div>
+
+    <!-- 右：フォルマント -->
+    <div class="panel">
+      <div class="formant-title">フォルマント比率</div>
+      <div class="bars-container" id="barsContainer"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const RANGES = {
+  low: { label: "低", min: 55, max: 220 },
+  mid: { label: "中", min: 220, max: 880 },
+  high: { label: "高", min: 880, max: 3520 }
+};
+const FORMANTS = [
+  { name: "F1", freq: 730, q: 6.5, color: "#f97316", defaultRatio: 0.45 },
+  { name: "F2", freq: 1090, q: 8.0, color: "#22c55e", defaultRatio: 0.35 },
+  { name: "F3", freq: 2440, q: 10.0, color: "#a855f7", defaultRatio: 0.20 }
+];
+
+const $ = (id) => document.getElementById(id);
+const startBtn = $("startBtn");
+const statusEl = $("status");
+const pitchVal = $("pitchVal");
+const volVal = $("volVal");
+const pitchMeter = $("pitchMeter");
+const volMeter = $("volMeter");
+const tiltDot = $("tiltDot");
+const holdBtn = $("holdBtn");
+const lockBtn = $("lockBtn");
+const barsContainer = $("barsContainer");
+
+let rangeKey = "mid";
+let timbre = "sawtooth";
+let ratios = FORMANTS.map((f) => f.defaultRatio);
+let isRunning = false;
+let isHolding = false;
+let isLocked = false;
+
+let smoothedX = 0;   // 左右傾き gamma (-45° 〜 +45°) -> 音程
+let smoothedY = 45;  // 前後傾き beta (15° 〜 75°) -> 音量
+
+class AudioEngine {
+  constructor() {
+    this.ctx = null;
+    this.osc = null;
+    this.masterGain = null;
+    this.srcGains = {};
+    this.fGains = [];
+  }
+
+  createNoiseBuffer(isPink) {
+    const len = this.ctx.sampleRate * 2;
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      if (!isPink) {
+        data[i] = w;
+      } else {
+        b0 = 0.99886 * b0 + w * 0.0555179;
+        b1 = 0.99332 * b1 + w * 0.0750759;
+        b2 = 0.96900 * b2 + w * 0.1538520;
+        b3 = 0.86650 * b3 + w * 0.3104856;
+        b4 = 0.55000 * b4 + w * 0.5329522;
+        b5 = -0.7616 * b5 - w * 0.0168980;
+        data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362) * 0.11;
+        b6 = w * 0.115926;
+      }
+    }
+    return buf;
+  }
+
+  async init() {
+    if (!this.ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AudioCtx();
+      const sum = this.ctx.createGain();
+
+      this.osc = this.ctx.createOscillator();
+      this.osc.frequency.value = 440;
+      this.srcGains.osc = this.ctx.createGain();
+      this.osc.connect(this.srcGains.osc).connect(sum);
+      this.osc.start();
+
+      for (const [key, isPink] of [["white", false], ["pink", true]]) {
+        const node = this.ctx.createBufferSource();
+        node.buffer = this.createNoiseBuffer(isPink);
+        node.loop = true;
+        const g = this.ctx.createGain();
+        g.gain.value = 0;
+        node.connect(g).connect(sum);
+        node.start();
+        this.srcGains[key] = g;
+      }
+
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = 0;
+      this.masterGain.connect(this.ctx.destination);
+
+      this.fGains = FORMANTS.map((f) => {
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = "bandpass";
+        filter.frequency.value = f.freq;
+        filter.Q.value = f.q;
+        const g = this.ctx.createGain();
+        sum.connect(filter).connect(g).connect(this.masterGain);
+        return g;
+      });
+    }
+    if (this.ctx.state === "suspended") await this.ctx.resume();
+    this.applyTimbre();
+    this.applyFormants();
+  }
+
+  applyTimbre() {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const isNoise = timbre === "white" || timbre === "pink";
+    if (!isNoise) this.osc.type = timbre;
+    this.srcGains.osc.gain.setTargetAtTime(isNoise ? 0 : 1, now, 0.03);
+    this.srcGains.white.gain.setTargetAtTime(timbre === "white" ? 1 : 0, now, 0.03);
+    this.srcGains.pink.gain.setTargetAtTime(timbre === "pink" ? 1 : 0, now, 0.03);
+    this.applyFormants();
+  }
+
+  applyFormants() {
+    if (!this.ctx || !this.fGains.length) return;
+    const now = this.ctx.currentTime;
+    const boost = (timbre === "white" || timbre === "pink") ? 11.0 : 5.2;
+    this.fGains.forEach((g, i) => g.gain.setTargetAtTime(ratios[i] * boost, now, 0.03));
+  }
+
+  setOutput(active, freq, volume) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.masterGain.gain.setTargetAtTime(active ? volume : 0, now, 0.03);
+    if (freq) this.osc.frequency.setTargetAtTime(freq, now, 0.03);
+  }
+}
+
+const audio = new AudioEngine();
+
+const barRefs = FORMANTS.map((f, idx) => {
+  const col = document.createElement("div");
+  col.className = "bar-col";
+  col.innerHTML = `
+    <div class="bar-pct"></div>
+    <div class="bar-track" aria-label="${f.name}比率">
+      <div class="bar-fill" style="background:${f.color};"></div>
+    </div>
+    <div class="bar-label">${f.name}</div>
+    <div class="bar-sub">${f.freq}</div>
+  `;
+  barsContainer.appendChild(col);
+
+  const pctEl = col.querySelector(".bar-pct");
+  const trackEl = col.querySelector(".bar-track");
+  const fillEl = col.querySelector(".bar-fill");
+  let dragging = false;
+
+  const updateRatio = (clientY) => {
+    const rect = trackEl.getBoundingClientRect();
+    const norm = (rect.bottom - clientY) / rect.height;
+    const minR = 0.05, maxR = 1 - minR * 2;
+    const nextR = Math.min(Math.max(norm, minR), maxR);
+    const others = [0, 1, 2].filter((i) => i !== idx);
+    const otherSum = ratios[others[0]] + ratios[others[1]];
+    const remain = 1 - nextR;
+
+    ratios[idx] = nextR;
+    if (otherSum > 0) {
+      ratios[others[0]] = remain * (ratios[others[0]] / otherSum);
+      ratios[others[1]] = remain * (ratios[others[1]] / otherSum);
+    } else {
+      ratios[others[0]] = ratios[others[1]] = remain / 2;
+    }
+    renderBars();
+    audio.applyFormants();
+  };
+
+  trackEl.addEventListener("pointerdown", (e) => {
+    trackEl.setPointerCapture(e.pointerId);
+    dragging = true;
+    updateRatio(e.clientY);
+  });
+  trackEl.addEventListener("pointermove", (e) => dragging && updateRatio(e.clientY));
+  const stopDrag = () => { dragging = false; };
+  trackEl.addEventListener("pointerup", stopDrag);
+  trackEl.addEventListener("pointercancel", stopDrag);
+
+  return { pctEl, fillEl };
+});
+
+function renderBars() {
+  barRefs.forEach((ref, i) => {
+    const pct = Math.round(ratios[i] * 100);
+    ref.pctEl.textContent = `${pct}%`;
+    ref.fillEl.style.height = `${pct}%`;
+  });
+}
+renderBars();
+
+document.querySelectorAll(".range-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    rangeKey = btn.dataset.range;
+    document.querySelectorAll(".range-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    updateSoundAndUI();
+  });
+});
+
+document.querySelectorAll(".timbre-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    timbre = btn.dataset.timbre;
+    document.querySelectorAll(".timbre-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    audio.applyTimbre();
+  });
+});
+
+holdBtn.addEventListener("pointerdown", (e) => {
+  holdBtn.setPointerCapture(e.pointerId);
+  isHolding = true;
+  holdBtn.classList.add("active");
+  updateSoundAndUI();
+});
+const releaseHold = () => {
+  isHolding = false;
+  holdBtn.classList.remove("active");
+  updateSoundAndUI();
+};
+holdBtn.addEventListener("pointerup", releaseHold);
+holdBtn.addEventListener("pointercancel", releaseHold);
+
+lockBtn.addEventListener("click", () => {
+  isLocked = !isLocked;
+  lockBtn.classList.toggle("active", isLocked);
+  lockBtn.textContent = `常時: ${isLocked ? "ON" : "OFF"}`;
+  updateSoundAndUI();
+});
+
+function updateSoundAndUI() {
+  if (!isRunning) return;
+
+  const isPlaying = isHolding || isLocked;
+
+  // X軸（gamma: 左右傾き -45°〜+45°） -> 音程 min〜max Hz
+  const pitchNorm = Math.min(Math.max((smoothedX + 45) / 90, 0), 1);
+  const { label, min, max } = RANGES[rangeKey];
+  const freq = min + (max - min) * pitchNorm;
+  const pitchPct = Math.round(pitchNorm * 100);
+
+  // Y軸（beta: 前後傾き 15°〜75°） -> 音量 0〜100%
+  const volNorm = Math.min(Math.max((smoothedY - 15) / 60, 0), 1);
+  const volume = volNorm * 0.45;
+  const volPct = Math.round(volNorm * 100);
+
+  audio.setOutput(isPlaying, freq, volume);
+
+  pitchVal.textContent = `${Math.round(freq)} Hz (${smoothedX.toFixed(0)}°)`;
+  volVal.textContent = `${volPct}% (${smoothedY.toFixed(0)}°)`;
+  pitchMeter.style.width = `${pitchPct}%`;
+  volMeter.style.width = `${volPct}%`;
+
+  // パッド上：横位置＝音程(pitchNorm)、縦位置＝音量(volNorm、上が大)
+  tiltDot.style.left = `${pitchNorm * 100}%`;
+  tiltDot.style.top = `${(1 - volNorm) * 100}%`;
+  tiltDot.classList.toggle("active", isPlaying);
+
+  statusEl.textContent =
+    `${isPlaying ? "🔊 発音中" : "🔇 ミュート"} [${label}] ` +
+    `${Math.round(freq)}Hz / 音量${volPct}%`;
+}
+
+function handleOrientation(event) {
+  if (event.gamma === null || event.beta === null) return;
+
+  const rawX = Math.min(Math.max(event.gamma, -90), 90);
+  const rawY = Math.min(Math.max(event.beta, -90), 180);
+
+  smoothedX = smoothedX * 0.75 + rawX * 0.25;
+  smoothedY = smoothedY * 0.75 + rawY * 0.25;
+
+  updateSoundAndUI();
+}
+
+startBtn.addEventListener("click", async () => {
+  if (isRunning) return;
+  startBtn.disabled = true;
+  statusEl.textContent = "初期化中...";
+
+  try {
+    await audio.init();
+
+    if (typeof DeviceOrientationEvent === "undefined") {
+      throw new Error("傾きセンサー非対応の端末・ブラウザです");
+    }
+
+    if (typeof DeviceOrientationEvent.requestPermission === "function") {
+      const perm = await DeviceOrientationEvent.requestPermission();
+      if (perm !== "granted") {
+        throw new Error("傾きセンサーが許可されませんでした");
+      }
+    }
+
+    window.addEventListener("deviceorientation", handleOrientation);
+
+    isRunning = true;
+    isLocked = true;
+    startBtn.textContent = "起動中";
+    holdBtn.disabled = false;
+    lockBtn.disabled = false;
+    lockBtn.classList.add("active");
+    lockBtn.textContent = "常時: ON";
+
+    updateSoundAndUI();
+  } catch (err) {
+    console.error(err);
+    startBtn.disabled = false;
+    statusEl.textContent = `エラー: ${err.message}`;
+  }
+});
+</script>
+</body>
+</html>
 
